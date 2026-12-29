@@ -2,8 +2,11 @@
 
 Every change gets a new version, even if the program itself is not touched.
 
-## 1.0.8 - December 27, 2026
+## 1.0.8 - December 29, 2026
 
+- If `FABPACK.INI` is missing, fabpack now makes one and tells you what to edit. Until the two
+  paths are set, it says so in a pop-up each time it starts. Before, pressing Run hid the reason.
+- A wrong or empty `ORCAD` folder is now named in the message, instead of showing a blank list.
 - The window and messages now say **Project** instead of Job, the same as OrCAD.
 - Every capacitor in `JCL-Master.xlsx` can now be written two ways, such as `0.1` or `100n`. The
   parts are the same, and each one has two rows.

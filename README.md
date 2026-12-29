@@ -43,6 +43,9 @@ You do this once.
    - `ORCAD` is the folder that holds your OrCAD projects.
    - `OUTPUT` is your fabrication folder.
 
+   Until both are set, fabpack tells you so each time it starts. If `FABPACK.INI` is missing, it
+   makes a new one for you to edit.
+
 5. **JLCPCB requires an outline layer on every board.** Anything on any layer that falls outside
    the outline will make the fabrication incorrect. See
    [BLOCK: when parts are off their pads](#block-when-parts-are-off-their-pads).

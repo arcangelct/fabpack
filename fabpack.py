@@ -81,9 +81,16 @@ class Settings:
     def __init__(self, path=SETTINGS):
         if not path.is_file():
             old = path.with_suffix(".TXT")
-            raise Stop(f"{path.name} is missing. It belongs in {path.parent}"
-                       + (f"\nRename {old.name} to {path.name}, that is its "
-                          "new name." if old.is_file() else ""))
+            if old.is_file():
+                raise Stop(f"No {path.name} found in {path.parent}\nRename "
+                           f"{old.name} to {path.name}, that is its new name.")
+            try:
+                path.write_bytes(NEW_INI.replace("\n", "\r\n").encode())
+            except OSError as e:
+                raise Stop(f"No {path.name} found in {path.parent}, and it "
+                           f"cannot be created: {e.strerror}") from None
+            raise Stop(f"No {path.name} found, created in {path.parent}\n\n"
+                       + to_do(["ORCAD", "OUTPUT"]))
         self.gerbers = {}      # OrCAD file name -> extension in the zip
         self.optional = set()  # zipped if there, no complaint if not
         self.skip = set()      # known extras, not copied
@@ -142,10 +149,8 @@ class Settings:
         blank = [n for n, v in paths.items()
                  if "..." in re.split(r"[\\/]", v.strip('"'))]
         if blank:
-            raise Stop(f"{path.name} still has ... in it. Under [PATHS], "
-                       "replace the ... with your own path, on the line"
-                       + ("s: " if blank[1:] else ": ") + " and ".join(blank)
-                       + "\nThe README tells you how to find it.")
+            raise Stop(f"{path.name} needs to be initialized. It still has "
+                       f"... on {' and '.join(blank)}.\n\n{to_do(blank)}")
         here = folder(paths.pop("HERE", "."), PROGRAM)
         for name in ("ORCAD", "OUTPUT", "MASTER"):
             if name not in paths:
@@ -567,9 +572,14 @@ def key(value, fp):
 def list_projects(cfg):
     """Project folders, newest first."""
     if not cfg.orcad.is_dir():
-        raise Stop(f"Folder not found: {cfg.orcad}")
-    return sorted((d for d in cfg.orcad.iterdir() if d.is_dir()),
-                  key=lambda d: d.stat().st_mtime, reverse=True)
+        raise Stop(f"Folder not found: {cfg.orcad}\n"
+                   f"It is the ORCAD line in {SETTINGS.name}.")
+    found = sorted((d for d in cfg.orcad.iterdir() if d.is_dir()),
+                   key=lambda d: d.stat().st_mtime, reverse=True)
+    if not found:
+        raise Stop(f"No project folders in {cfg.orcad}\n"
+                   f"It is the ORCAD line in {SETTINGS.name}.")
+    return found
 
 
 def find_project(cfg, name):
@@ -852,7 +862,7 @@ def window():
     """The project picker. False if this computer cannot show one."""
     try:
         import tkinter as tk
-        from tkinter import font, ttk
+        from tkinter import font, messagebox, ttk
         try:  # sharp text on a scaled Windows screen
             from ctypes import windll
             windll.shcore.SetProcessDpiAwareness(1)
@@ -972,7 +982,9 @@ def window():
         fill()
 
     def refresh():
+        """Read the list again. What is in the way, if it cannot."""
         projects.clear()
+        wrong = ""
         try:
             cfg = Settings()
             fix_zip.set(cfg.clean)
@@ -980,13 +992,19 @@ def window():
             show("Pick a project, then press Enter or double-click it.\n"
                  "Typing in the Project box shortens the list.")
         except (Stop, OSError) as e:
-            show(str(e), bad=True)
+            wrong = str(e)
+            show(wrong, bad=True)
         fill()
+        return wrong
 
     def go(_=None, work=run, doing="Running"):
+        if not projects:  # say why, or list them if it is right by now
+            refresh()
+            return
         picked = table.selection()
         if not picked:
-            show("No project picked.", bad=True)
+            show(f"No project has {typed.get().strip()} in its name.",
+                 bad=True)
             return
         folder = projects[int(picked[0])][0]
         show(f"{doing} {folder.name} ...")
@@ -1029,8 +1047,11 @@ def window():
     entry.bind("<Up>", lambda _: move(-1))
     table.bind("<Return>", go)
     table.bind("<Double-1>", double)
-    refresh()
+    wrong = refresh()
     entry.focus_set()
+    if wrong:
+        root.after(200, lambda: messagebox.showwarning(
+            root.title(), wrong, parent=root))
     root.mainloop()
     return True
 
@@ -1043,6 +1064,86 @@ def ask():
     for i in range(0, len(projects), across):
         print("".join(d.name.ljust(width) for d in projects[i:i + across]))
     return input("\nFile Name: ").strip()
+
+
+# --------------------------------------------------------------- new settings
+def to_do(names):
+    """What is left to fill in under [PATHS]."""
+    hints = {"ORCAD": "point it to the folder that holds your OrCAD projects",
+             "OUTPUT": "point it to your fabrication folder"}
+    count = "1 line" if len(names) == 1 else f"{len(names)} lines"
+    return (f"Please edit {SETTINGS.name}. Under [PATHS], replace the ... on "
+            f"{count}:\n\n"
+            + "\n".join(f"  {n:<8} {hints.get(n.upper(), 'put in your path')}"
+                        for n in names)
+            + "\n\nSee Quick start in the README.")
+
+
+# Written if there is no FABPACK.INI. The same as the one in the package.
+NEW_INI = r"""# SETTINGS FOR FABPACK
+#
+# Keep this file in the same folder as fabpack.py. Anything after # is ignored.
+
+[PATHS]
+# Set the two lines with ... in them, once. See "Quick start" in the README.
+#   HERE    the folder fabpack.py is in, shown as a dot. Leave it
+#   ORCAD   the folder that holds your OrCAD project folders
+#   OUTPUT  your fabrication folder, where the finished packages go
+#   MASTER  the parts list, in the same folder as fabpack.py
+# These are Windows or Linux paths, not DOS paths. Put quotes around a path
+# that has a # in it.
+HERE   = .
+ORCAD  = ...\ORCAD
+OUTPUT = ...
+MASTER = HERE\JCL-Master.xlsx
+
+[OPTIONS]
+# Fix the old-style files going into the zip: yes or no. The checkbox in the
+# window changes this line.
+CLEAN = yes
+
+[GERBERS]
+# OrCAD file name = extension in the zip
+#   optional  not every board has it
+#   skip      known, but not sent
+#   block     a box drawn around everything on the board, on ECO 2. Needed only
+#             if something sticks out past the outline. Used, but not sent
+#   ?         inner layers. On the left, the number of the internal layer: 1, 2,
+#             3 ... On the right it is one higher, because the top is copper
+#             layer 1. Those with no tracks or copper fill are left out
+# The GKO file is the board outline. Part positions are worked out from it.
+0_15.NCD     = XLN
+C-COOPER.GBR = GTL
+C-MASK.GBR   = GTS
+C-PASTE.GBR  = GTP, optional
+C-SILK.GBR   = GTO
+S-COOPER.GBR = GBL
+S-MASK.GBR   = GBS
+S-PASTE.GBR  = GBP, optional
+S-SILK.GBR   = GBO
+OUTLINE.GBR  = GKO
+?-INNER.GBR  = G?L
+DRILL.GBR    = skip
+BLOCK.GBR    = block
+
+# ROTATIONS: OrCAD footprint name = degrees to add, counterclockwise.
+# Upper or lower case does not matter, everything else must match exactly.
+
+[ROTATE TOP 100]
+# For footprints made by kic2orc from its Top 100 list. They are already turned
+# the way JLCPCB wants them, so this starts out empty. Add one only if JLCPCB
+# shows it sideways.
+
+[ROTATE PERSONAL]
+# Your own footprints go here, for example
+#   MY-SO8 = 270
+
+[RENAME]
+# OrCAD footprint name = name to use in the BOM and to look up in the master.
+# The rotation goes by the OrCAD name, on the left.
+# For example
+#   MY-SO8 = SOIC8
+"""
 
 
 def main():
