@@ -11,14 +11,15 @@
 #
 # This program is distributed in the hope that it will be useful, but WITHOUT
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
-# FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+# FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+# details.
 #
 # You should have received a copy of the license with this program, in
 # COPYING.TXT. If not, see <https://www.gnu.org/licenses/>.
 """FABPACK - DOS OrCAD PCB386+ board to JLCPCB package, in one step.
 
-    python fabpack.py            opens a window to pick the job
-    python fabpack.py SC01-INF   runs that job, no window
+    python fabpack.py            opens a window to pick the project
+    python fabpack.py SC01-INF   runs that project, no window
 
 Your settings are in FABPACK.INI, which must be in the same folder as this
 file: paths, Gerber names, rotations and footprint names. Nothing in here
@@ -26,15 +27,16 @@ needs to be changed.
 
 OrCAD's Gerber and drill files are in a style that is out of date. They can be
 fixed, which rewrites them to today's rules without moving or resizing
-anything: the copies going into the zip, or the files in the job folder.
+anything: the copies going into the zip, or the files in the project folder.
 
 Needs Python 3.8 or later and nothing else, on Windows or Linux. The window
 uses tkinter, which some Linux systems leave out (Debian and Ubuntu: sudo apt
-install python3-tk). Without it, the job is picked in the command window.
+install python3-tk). Without it, the project is picked in the command window.
 
-Reads   <ORCAD>/<job>/     Gerbers, drill, <job>.BOM, <job>.LOC
+Reads   <ORCAD>/<project>/     Gerbers, drill, <project>.BOM, <project>.LOC
         <MASTER>           value, footprint, JLCPCB part number
-Writes  <OUTPUT>/<job>/    <job>.zip, <job>-bom.csv, <job>-cpl.csv
+Writes  <OUTPUT>/<project>/    <project>.zip, <project>-bom.csv,
+                               <project>-cpl.csv
 
 Export the .LOC in mm with no offsets. OrCAD measures its Y down from the top,
 and flips the Gerbers top to bottom. JLCPCB places parts in the Gerbers' own
@@ -60,7 +62,7 @@ from collections import defaultdict
 from pathlib import Path
 from xml.etree import ElementTree
 
-VERSION = "1.0.7"  # shown on every run
+VERSION = "1.0.8"  # shown on every run
 PROGRAM = Path(__file__).resolve().parent
 SETTINGS = PROGRAM / "FABPACK.INI"
 
@@ -561,17 +563,17 @@ def key(value, fp):
     return milli.upper().replace("\0", "m"), fp.upper()
 
 
-# ---------------------------------------------------------------------- job
-def list_jobs(cfg):
-    """Job folders, newest first."""
+# ------------------------------------------------------------------- project
+def list_projects(cfg):
+    """Project folders, newest first."""
     if not cfg.orcad.is_dir():
         raise Stop(f"Folder not found: {cfg.orcad}")
     return sorted((d for d in cfg.orcad.iterdir() if d.is_dir()),
                   key=lambda d: d.stat().st_mtime, reverse=True)
 
 
-def find_job(cfg, name):
-    for d in list_jobs(cfg):
+def find_project(cfg, name):
+    for d in list_projects(cfg):
         if name and d.name.upper() == name.upper():
             return d
     raise Stop(f"Directory {cfg.orcad / name} does not exist")
@@ -605,13 +607,13 @@ def is_drawn(path):
 
 
 def run(cfg, folder):
-    """Make the package for one job folder and return the summary."""
-    job = folder.name.upper()
+    """Make the package for one project folder and return the summary."""
+    project = folder.name.upper()
     files, names, inner = list_gerbers(cfg, folder)
-    missing = [n for n in [*names, f"{job}.BOM", f"{job}.LOC"]
+    missing = [n for n in [*names, f"{project}.BOM", f"{project}.LOC"]
                if n not in files and n not in cfg.optional]
     if missing:
-        raise Stop("Missing from the job folder: " + ", ".join(missing))
+        raise Stop("Missing from the project folder: " + ", ".join(missing))
     names = {n: ext for n, ext in names.items() if n in files}
 
     # Inner layers that are not in use are left out, except that boards are
@@ -634,8 +636,8 @@ def run(cfg, folder):
                    and n not in names and n not in cfg.skip
                    and n != cfg.block and n not in unused)
 
-    bom = read_bom(read_text(files[f"{job}.BOM"]))
-    loc = read_loc(read_text(files[f"{job}.LOC"]))
+    bom = read_bom(read_text(files[f"{project}.BOM"]))
+    loc = read_loc(read_text(files[f"{project}.LOC"]))
     master, notes = read_master(cfg.master) if cfg.master.exists() else (
         {}, [f"no master list at {cfg.master}, C numbers left blank"])
 
@@ -738,34 +740,35 @@ def run(cfg, folder):
     fixed = {n: data for n, data in fixed.items() if data is not None}
 
     # Write everything only now that it has all worked
-    out = cfg.output / job
+    out = cfg.output / project
     out.mkdir(parents=True, exist_ok=True)
-    for name in (f"{job}.zip", f"{job}-bom.csv", f"{job}-cpl.csv"):
+    for name in (f"{project}.zip", f"{project}-bom.csv", f"{project}-cpl.csv"):
         try:  # all three or none
             if (out / name).exists():
                 open(out / name, "r+b").close()
         except OSError:
             raise Stop(f"Cannot replace {out / name}\nIf it is open in Excel, "
                        "close it and run again.") from None
-    with zipfile.ZipFile(out / f"{job}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out / f"{project}.zip", "w",
+                         zipfile.ZIP_DEFLATED) as z:
         for name, ext in names.items():
             if name in fixed:
-                z.writestr(f"{job}.{ext}", fixed[name],
+                z.writestr(f"{project}.{ext}", fixed[name],
                            zipfile.ZIP_DEFLATED)
             else:
-                z.write(files[name], f"{job}.{ext}")
+                z.write(files[name], f"{project}.{ext}")
     for name, head, body in (
-            (f"{job}-bom.csv",
+            (f"{project}-bom.csv",
              ["Designators", "Value", "Package", "JLCPCB Part #"],
              rows),
-            (f"{job}-cpl.csv",
+            (f"{project}-cpl.csv",
              ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"],
              cpl)):
         with open(out / name, "w", newline="", encoding="utf-8") as f:
             csv.writer(f).writerows([head, *body])
 
     # Summary
-    say = [f"{job}   (fabpack version {VERSION})"]
+    say = [f"{project}   (fabpack version {VERSION})"]
     say.append(f"  Copper layers:  {2 + len(used)}")
     say.append(f"  Files zipped:   {len(names)}"
                + (f"  ({len(fixed)} fixed)" if fixed else ""))
@@ -800,14 +803,14 @@ def run(cfg, folder):
 
 
 def fix_folder(cfg, folder):
-    """Fix the files in the job folder itself, and say what was done. All are
-    worked out before the first one is written."""
+    """Fix the files in the project folder itself, and say what was done. All
+    are worked out before the first one is written."""
     files, names, _ = list_gerbers(cfg, folder)
     fixed = {n: fix_file(files[n]) for n in names if n in files}
     fixed = {n: data for n, data in fixed.items() if data is not None}
     if not fixed:
         raise Stop(f"No Gerber or drill files in {folder}")
-    say = [f"{folder.name.upper()}   Files in the job folder"]
+    say = [f"{folder.name.upper()}   Files in the project folder"]
     changed = 0
     for name, data in fixed.items():
         same = files[name].read_bytes() == data
@@ -825,7 +828,7 @@ def attempt(name=None, folder=None, work=run):
     cfg = None
     try:
         cfg = Settings()
-        folder = folder or find_job(cfg, name)
+        folder = folder or find_project(cfg, name)
         return True, work(cfg, folder)
     except Stop as e:
         text = f"STOPPED, nothing written.\n\n{e}"
@@ -846,7 +849,7 @@ def attempt(name=None, folder=None, work=run):
 
 # ------------------------------------------------------------------- window
 def window():
-    """The job picker. False if this computer cannot show one."""
+    """The project picker. False if this computer cannot show one."""
     try:
         import tkinter as tk
         from tkinter import font, ttk
@@ -861,7 +864,7 @@ def window():
     root.title(f"fabpack version {VERSION}")
     dots = max(1.0, root.winfo_fpixels("1i") / 96)  # screen scaling
     root.geometry(f"{int(1040 * dots)}x{int(640 * dots)}")
-    jobs = []
+    projects = []
     order = {"by": "date", "down": True}  # newest first
 
     # The first of these that this computer has
@@ -882,7 +885,7 @@ def window():
 
     top = ttk.Frame(root, padding=8)
     top.pack(fill="x")
-    ttk.Label(top, text="Job:").pack(side="left")
+    ttk.Label(top, text="Project:").pack(side="left")
     typed = tk.StringVar()
     entry = ttk.Entry(top, textvariable=typed, width=28)
     entry.pack(side="left", padx=6)
@@ -892,7 +895,7 @@ def window():
     fix_box = ttk.Checkbutton(top, text="Fix copies when zipping",
                               variable=fix_zip)
     fix_box.pack(side="left", padx=(12, 40))
-    fix_button = ttk.Button(top, text="Fix files in job folder")
+    fix_button = ttk.Button(top, text="Fix files in project folder")
     fix_button.pack(side="right")
     again_button = ttk.Button(top, text="Refresh list")
     again_button.pack(side="right", padx=6)
@@ -903,10 +906,10 @@ def window():
     body.add(left, weight=0)
     body.add(right, weight=1)
 
-    table = ttk.Treeview(left, columns=("job", "date"), show="headings",
+    table = ttk.Treeview(left, columns=("project", "date"), show="headings",
                          selectmode="browse")
     wide = font.nametofont("TkDefaultFont").measure("2026-12-26 00:00  ")
-    table.column("job", width=wide)
+    table.column("project", width=wide)
     table.column("date", width=wide + int(16 * dots), stretch=False)
     bar = ttk.Scrollbar(left, command=table.yview)
     table.configure(yscrollcommand=bar.set)
@@ -936,24 +939,24 @@ def window():
         out.configure(state="disabled")
 
     def fill(*_):
-        """List the jobs whose name contains what was typed."""
+        """List the projects whose name contains what was typed."""
         table.delete(*table.get_children())
-        for name, text in (("job", "Job"), ("date", "Folder date")):
+        for name, text in (("project", "Project"), ("date", "Folder date")):
             if name == order["by"]:
                 text += "  \u25bc" if order["down"] else "  \u25b2"
             table.heading(name, text=text, anchor="w",
                           command=lambda name=name: sort(name))
         want = typed.get().strip().upper()
-        names = [d.name.upper() for d, _ in jobs]
-        dates = [date for _, date in jobs]
-        column = names if order["by"] == "job" else dates
-        for i in sorted(range(len(jobs)), key=lambda i: column[i],
+        names = [d.name.upper() for d, _ in projects]
+        dates = [date for _, date in projects]
+        column = names if order["by"] == "project" else dates
+        for i in sorted(range(len(projects)), key=lambda i: column[i],
                         reverse=order["down"]):
             if want in names[i]:
                 date = time.strftime("%Y-%m-%d %H:%M",
                                      time.localtime(dates[i]))
                 table.insert("", "end", iid=str(i),
-                             values=(jobs[i][0].name, date))
+                             values=(projects[i][0].name, date))
         shown = table.get_children()
         if shown:
             pick = str(names.index(want)) if want in names else shown[0]
@@ -969,13 +972,13 @@ def window():
         fill()
 
     def refresh():
-        jobs.clear()
+        projects.clear()
         try:
             cfg = Settings()
             fix_zip.set(cfg.clean)
-            jobs.extend((d, d.stat().st_mtime) for d in list_jobs(cfg))
-            show("Pick a job, then press Enter or double-click it.\n"
-                 "Typing in the Job box shortens the list.")
+            projects.extend((d, d.stat().st_mtime) for d in list_projects(cfg))
+            show("Pick a project, then press Enter or double-click it.\n"
+                 "Typing in the Project box shortens the list.")
         except (Stop, OSError) as e:
             show(str(e), bad=True)
         fill()
@@ -983,9 +986,9 @@ def window():
     def go(_=None, work=run, doing="Running"):
         picked = table.selection()
         if not picked:
-            show("No job picked.", bad=True)
+            show("No project picked.", bad=True)
             return
-        folder = jobs[int(picked[0])][0]
+        folder = projects[int(picked[0])][0]
         show(f"{doing} {folder.name} ...")
         root.update_idletasks()
         worked, text = attempt(folder=folder, work=work)
@@ -1033,12 +1036,12 @@ def window():
 
 
 def ask():
-    """Pick the job in the command window. Its name, or a Stop."""
-    jobs = list_jobs(Settings())
-    width = max([len(d.name) for d in jobs] + [1]) + 3
+    """Pick the project in the command window. Its name, or a Stop."""
+    projects = list_projects(Settings())
+    width = max([len(d.name) for d in projects] + [1]) + 3
     across = max(1, 78 // width)
-    for i in range(0, len(jobs), across):
-        print("".join(d.name.ljust(width) for d in jobs[i:i + across]))
+    for i in range(0, len(projects), across):
+        print("".join(d.name.ljust(width) for d in projects[i:i + across]))
     return input("\nFile Name: ").strip()
 
 

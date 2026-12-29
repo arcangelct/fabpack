@@ -18,8 +18,9 @@ Linux.
 |---|---|
 | `fabpack.py` | The program |
 | `FABPACK.INI` | Your settings: folders, Gerber names, rotations, footprint names |
-| `JCL-Master.xlsx` | The parts list: 361 parts with their JLCPCB numbers |
+| `JCL-Master.xlsx` | The parts list: every JLCPCB Basic part, with its number |
 | `FABPACK.PFG` | Plot setup for PCB386+. Makes all the Gerbers at once |
+| `RELEASE-NOTES.md` | What changed in each version |
 | `COPYING.TXT` | The license |
 
 ## Quick start
@@ -186,15 +187,13 @@ Double-click `fabpack.py`, or type `python fabpack.py`. **Double-click a project
 pick it and click **Run**.
 
 The list starts sorted by folder date, newest first, so the board you're working on is usually
-at the top. Click a heading to sort by it, or type in the Job box to shorten the list.
+at the top. Click a heading to sort by it, or type in the Project box to shorten the list.
 
 To run one project with no window: `python fabpack.py MYBOARD`
 
-Where the window says Job, it means the project.
-
 **Fix copies when zipping** rewrites OrCAD's old-style Gerbers to today's rules as they
-go into the zip, without moving or resizing anything. Leave it on. **Fix files in job
-folder** does the same to the files in the project folder itself, and overwrites them.
+go into the zip, without moving or resizing anything. Leave it on. **Fix files in
+project folder** does the same to the files in the project folder itself, and overwrites them.
 
 ### Reading the report
 
@@ -269,19 +268,26 @@ your part. **Both must match exactly**, or the part shows up as "no C number":
 Only capital letters and spaces are ignored, except that `10m` and `10M` are different. The
 footprint is compared after any rename.
 
-**How the values are written.** Resistors are like `4.7k`. Capacitors under 1000 pF are like
-`10 pF`, and larger ones are in µF with no unit, like `0.1`.
+**How the values are written.** Resistors are like `4.7k`. Every capacitor is in the list twice,
+so you can write it either way:
+
+| In µF | With p, n or u |
+|---|---|
+| `10 pF` | `10p` |
+| `0.1` | `100n` |
+| `4.7` | `4.7u` |
+| `0.1 50V` | `100n 50V` |
 
 **Adding your own parts.** Add a row with the value, the footprint and the JLCPCB part number.
 Write the value exactly as it is in your schematic. The other columns are only for you.
 
-**One part, more than one way to write it.** If you write a value different ways, give each one
-its own row with the same part number. Then either one matches:
+**One part, more than one way to write it.** If you write a value some other way, give it its own
+row with the same part number. Then either one matches:
 
 | Value | Footprint | PN |
 |---|---|---|
 | `0.1` | `C0805` | C49678 |
-| `100n` | `C0805` | C49678 |
+| `0.1uF` | `C0805` | C49678 |
 
 **Two different parts with the same value** need different values, such as `10` and `10 50V`.
 
